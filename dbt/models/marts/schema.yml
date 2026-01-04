@@ -1,0 +1,510 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: >
+      Date dimension.
+      Grain: one row per calendar date.
+      Provides standard date attributes such as year, quarter, month, weekday, and weekend flag.
+      Used as a conformed dimension across all fact tables.
+
+    columns:
+      - name: date_key
+        description: "Surrogate date key in format YYYYMMDD (integer)."
+        tests:
+          - not_null
+          - unique
+
+      - name: date
+        description: "Calendar date (DATE)."
+        tests:
+          - not_null
+          - unique
+
+      - name: year
+        description: "Year number (e.g., 2017)."
+        tests:
+          - not_null
+
+      - name: quarter
+        description: "Quarter number (1-4)."
+        tests:
+          - not_null
+
+      - name: month
+        description: "Month number (1-12)."
+        tests:
+          - not_null
+
+      - name: month_name
+        description: "Month name (e.g., January)."
+
+      - name: week_of_year
+        description: "ISO week number of the year."
+
+      - name: day_of_month
+        description: "Day of month (1-31)."
+        tests:
+          - not_null
+
+      - name: day_name
+        description: "Day name (e.g., Monday)."
+
+      - name: is_weekend
+        description: "Boolean flag indicating weekend (Saturday/Sunday)."
+        tests:
+          - not_null
+
+  - name: dim_geolocation
+    description: >
+      Geographic reference dimension aggregated to ZIP code level.
+      Grain: zip_code_prefix
+
+    columns:
+      - name: geolocation_key
+        description: "Surrogate key for ZIP-code-level geolocation."
+        tests:
+          - not_null
+          - unique
+
+      - name: zip_code_prefix
+        description: "Brazilian ZIP code prefix (CEP)."
+        tests:
+          - not_null
+          - unique
+
+      - name: latitude
+        description: "Average latitude for the ZIP code area."
+        tests:
+          - not_null
+
+      - name: longitude
+        description: "Average longitude for the ZIP code area."
+        tests:
+          - not_null
+
+      - name: city
+        description: "Representative city name for the ZIP code."
+        tests:
+          - not_null
+
+      - name: state_code
+        description: "Brazilian state code (UF)."
+        tests:
+          - not_null
+
+  - name: dim_customers
+    description: >
+      Customer dimension.
+      Grain: one row per customer.
+      Enriched with geographic coordinates derived from ZIP code.
+      Used for customer-level analysis and joins to order-related facts.
+
+    columns:
+      - name: customer_key
+        description: "Surrogate key for the customer dimension."
+        tests:
+          - not_null
+          - unique
+
+      - name: customer_id
+        description: "Customer business key (source customer_id). One row per customer_id."
+        tests:
+          - not_null
+          - unique
+
+      - name: customer_unique_id
+        description: "Stable customer identifier across multiple orders."
+        tests:
+          - not_null
+
+      - name: customer_city
+        description: "Customer city (raw)."
+
+      - name: customer_state
+        description: "Customer state code (UF)."
+        tests:
+          - not_null
+
+      - name: geo_latitude
+        description: "Average latitude for the customer's zip code prefix (deduplicated from geolocation)."
+
+      - name: geo_longitude
+        description: "Average longitude for the customer's zip code prefix (deduplicated from geolocation)."
+
+  - name: dim_orders
+    description: >
+      Order dimension.
+      Grain: one row per order.
+      Contains order lifecycle timestamps, status information, delivery durations, and date keys for time-based analysis.
+
+    tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: >
+              (
+                order_status = 'delivered'
+                AND delivery_duration_days IS NOT NULL
+                AND order_purchase_ts IS NOT NULL
+                AND delivery_duration_days IS NOT NULL
+              )
+              OR
+              (
+                order_status != 'delivered'
+                OR order_delivered_customer_ts IS NULL
+                OR order_purchase_ts IS NULL
+              )
+
+    columns:
+      - name: order_key
+        description: "Surrogate key for the order dimension."
+        tests:
+          - not_null
+          - unique
+
+      - name: order_id
+        description: "Order business key (source order_id)."
+        tests:
+          - not_null
+          - unique
+
+      - name: customer_key
+        description: "FK to dim_customers."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_key
+
+      - name: order_status
+        description: "Order status in the lifecycle."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['created','approved','invoiced','processing','shipped','delivered','canceled','unavailable']
+
+      - name: order_purchase_ts
+        description: "Timestamp of order purchase."
+
+      - name: order_approved_at_ts
+        description: "Timestamp of order approval (nullable)."
+
+      - name: order_delivered_carrier_ts
+        description: "Timestamp delivered to carrier (nullable)."
+
+      - name: order_delivered_customer_ts
+        description: "Timestamp delivered to customer (nullable)."
+
+      - name: order_estimated_delivery_ts
+        description: "Estimated delivery timestamp (nullable)."
+
+      # Date keys (for star schema joins)
+      - name: order_purchase_date_key
+        description: "FK to dim_date (purchase date) in format YYYYMMDD."
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+      - name: order_approved_date_key
+        description: "FK to dim_date (approved date) in format YYYYMMDD."
+
+      - name: order_delivered_carrier_date_key
+        description: "FK to dim_date (carrier handoff date) in format YYYYMMDD."
+
+      - name: order_delivered_customer_date_key
+        description: "FK to dim_date (customer delivery date) in format YYYYMMDD."
+
+      - name: order_estimated_delivery_date_key
+        description: "FK to dim_date (estimated delivery date) in format YYYYMMDD."
+
+      # Durations (nullable for not-yet-delivered orders)
+      - name: delivery_duration_days
+        description: "Days from purchase to delivery (nullable if not delivered)."
+
+      - name: fulfillment_duration_days
+        description: "Days from approval to delivery (nullable if not delivered or not approved)."
+
+      - name: delivery_delay_days
+        description: "Days between delivered date and estimated delivery date (negative = early, positive = late)."
+
+  - name: dim_product_category_name_translation
+    description: >
+      Product category dimension.
+      Grain: one row per product category.
+      Maps Portuguese category names to English translations.
+
+    columns:
+      - name: product_category_key
+        description: "Surrogate key for product category."
+        tests:
+          - not_null
+          - unique
+
+      - name: product_category_name
+        description: "Portuguese category name (business key)."
+        tests:
+          - not_null
+          - unique
+
+      - name: product_category_name_english
+        description: "English translation for the category name."
+        tests:
+          - not_null
+
+  - name: dim_products
+    description: >
+      Product dimension.
+      Grain: one row per product.
+      Enriched with product category information and physical attributes.
+
+    columns:
+      - name: product_key
+        description: "Surrogate key for the product dimension."
+        tests:
+          - not_null
+          - unique
+
+      - name: product_id
+        description: "Product business key (source product_id)."
+        tests:
+          - not_null
+          - unique
+
+      - name: product_category_key
+        description: "FK to dim_product_category_name_translation."
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product_category_name_translation')
+                field: product_category_key
+
+      - name: product_weight_g
+        description: "Product weight in grams."
+
+      - name: product_length_cm
+        description: "Product length in centimeters."
+
+      - name: product_height_cm
+        description: "Product height in centimeters."
+
+      - name: product_width_cm
+        description: "Product width in centimeters."
+
+  - name: dim_sellers
+    description: >
+      Seller dimension.
+      Grain: one row per seller.
+      Contains seller geographic attributes.
+
+    columns:
+      - name: seller_key
+        description: "Surrogate key for the seller dimension."
+        tests:
+          - not_null
+          - unique
+
+      - name: seller_id
+        description: "Seller business key (source seller_id)."
+        tests:
+          - not_null
+          - unique
+
+      - name: seller_zip_code_prefix
+        description: "Seller ZIP code prefix."
+
+      - name: seller_city
+        description: "Seller city (raw)."
+
+      - name: seller_state
+        description: "Seller state code (UF)."
+        tests:
+          - not_null
+
+  - name: dim_payment_type
+    description: >
+      Payment type dimension.
+      Grain: Payment types
+
+    columns:
+      - name: payment_type_key
+        description: "Surrogate key for payment type."
+        tests:
+          - not_null
+          - unique
+
+      - name: payment_type
+        description: "Business identifier of the payment method."
+        tests:
+          - not_null
+          - unique
+
+  - name: fact_order_items
+    description: >
+      Order items fact table.
+      Grain: one row per order item (order_id + order_item_id).
+      Contains item-level monetary measures and foreign keys
+      to order, product, seller, and date dimensions.
+
+    columns:
+      - name: order_items_key
+        description: Surrogate key uniquely identifying an order item.
+        tests:
+          - not_null
+          - unique
+
+      - name: order_key
+        description: Foreign key referencing the order dimension.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_orders')
+                field: order_key
+
+      - name: product_key
+        description: Foreign key referencing the product dimension.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_key
+
+      - name: seller_key
+        description: Foreign key referencing the seller dimension.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sellers')
+                field: seller_key
+
+      - name: shipping_limit_date_key
+        description: >
+          Date key representing the shipping deadline of the order item.
+          Foreign key to the date dimension.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+              where: "shipping_limit_date_key IS NOT NULL"
+
+      - name: order_id
+        description: Business identifier of the order.
+
+      - name: order_item_id
+        description: Sequential identifier of the item within the order.
+
+      - name: item_price
+        description: Price of the order item.
+        tests:
+          - not_null
+
+      - name: item_freight_value
+        description: Freight cost charged for the order item.
+        tests:
+          - not_null
+
+  - name: fact_order_reviews
+    description: >
+      Fact table containing customer reviews per order.
+      Each row represents one review event associated with a specific order.
+      Due to data characteristics, the business identity is defined by the
+      combination of (review_id, order_id).
+
+    columns:
+      - name: review_key
+        description: >
+          Surrogate key generated from (review_id, order_id).
+          Uniquely identifies a review event in the warehouse.
+        tests:
+          - not_null
+          - unique
+
+      - name: order_key
+        description: >
+          Foreign key to dim_orders identifying the reviewed order.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_orders')
+                field: order_key
+
+      - name: review_id
+        description: >
+          Review identifier from the source system.
+          Not unique by itself.
+        tests:
+          - not_null
+
+      - name: review_score
+        description: >
+          Numeric customer rating score (1-5).
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+
+      - name: review_creation_date_key
+        description: >
+          Date key representing the date the review was created.
+          Foreign key to dim_date.
+
+      - name: review_answer_key
+        description: >
+          Date key representing the date the review was answered.
+          Nullable if no answer exists.
+
+  - name: fact_order_payments
+    description: >
+      Order payments fact table.
+      Grain: one row per payment event (order_id + payment_sequential).
+      Contains payment amounts and payment method information.
+
+    columns:
+      - name: payment_key
+        description: "Surrogate key for the payment event."
+        tests:
+          - not_null
+          - unique
+
+      - name: order_key
+        description: "Foreign key to dim_orders."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_orders')
+                field: order_key
+
+      - name: payment_type_key
+        description: "Foreign key to dim_payment_type."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payment_type')
+                field: payment_type_key
+
+      - name: payment_sequential
+        description: "Sequential number of the payment per order."
+        tests:
+          - not_null
+
+      - name: payment_installments
+        description: "Number of installments for the payment."
+
+      - name: payment_value
+        description: "Monetary value of the payment."
+        tests:
+          - not_null
+
+  

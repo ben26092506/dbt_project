@@ -1,0 +1,27 @@
+name: 'brazilian_ecommerce'
+version: '1.0'
+config-version: 2
+
+profile: 'brazilian_ecommerce'
+
+model-paths: ['dbt/models']
+analysis-paths: ['analysis']
+test-paths: ['tests']
+seed-paths: ['seeds']
+macro-paths: ['macros']
+
+target-path: 'target'
+clean-targets: ['target', 'dbt_packages']
+
+models:
+  brazilian_ecommerce:
+    staging:
+      +schema: staging
+      +materialized: view
+
+    marts:
+      +schema: marts
+      +materialized: table
+      
+      kpi_marts:
+        +materialized: table

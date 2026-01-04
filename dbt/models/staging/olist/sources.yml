@@ -1,0 +1,174 @@
+version: 2
+
+sources:
+  - name: olist
+    description: >
+      Raw Olist e-commerce dataset loaded from CSV files.
+      This source contains untransformed operational data ingested
+      directly into the raw schema.
+    database: olist_dw
+    schema: raw
+
+    tables:
+      - name: olist_customers_dataset
+        description: >
+          Raw customer master data. One row per customer_id.
+          customer_unique_id identifies repeat customers across multiple orders.
+        columns:
+          - name: customer_id
+            description: Business key identifying the customer at order level.
+          - name: customer_unique_id
+            description: Stable identifier for a customer across multiple orders.
+          - name: customer_zip_code_prefix
+            description: ZIP code prefix of the customer address.
+          - name: customer_city
+            description: City of the customer address.
+          - name: customer_state
+            description: State code of the customer address.
+
+      - name: olist_orders_dataset
+        description: >
+          Raw orders data. One row per order.
+          Contains order lifecycle timestamps and current order status.
+        columns:
+          - name: order_id
+            description: Primary business key identifying an order.
+          - name: customer_id
+            description: Identifier of the customer who placed the order.
+          - name: order_status
+            description: Current status of the order.
+          - name: order_purchase_timestamp
+            description: Timestamp when the order was placed.
+          - name: order_approved_at
+            description: Timestamp when the payment was approved.
+          - name: order_delivered_carrier_date
+            description: Timestamp when the order was handed to the carrier.
+          - name: order_delivered_customer_date
+            description: Timestamp when the order was delivered to the customer.
+          - name: order_estimated_delivery_date
+            description: Estimated delivery date provided at purchase time.
+
+      - name: olist_order_items_dataset
+        description: >
+          Raw order items data. One row per item within an order.
+          Represents the lowest transactional grain.
+        columns:
+          - name: order_id
+            description: Identifier of the order.
+          - name: order_item_id
+            description: Sequential identifier of the item within the order.
+          - name: product_id
+            description: Identifier of the purchased product.
+          - name: seller_id
+            description: Identifier of the seller fulfilling the item.
+          - name: shipping_limit_date
+            description: Deadline for the seller to ship the item.
+          - name: price
+            description: Price of the order item.
+          - name: freight_value
+            description: Freight cost charged for the item.
+
+      - name: olist_products_dataset
+        description: >
+          Raw product master data. One row per product.
+          Contains physical characteristics and category assignment.
+        columns:
+          - name: product_id
+            description: Primary business key identifying a product.
+          - name: product_category_name
+            description: Product category name in Portuguese.
+          - name: product_name_length
+            description: >
+              Length of the product name (number of characters),
+              as provided in the original dataset.
+          - name: product_description_length
+            description: >
+              Length of the product description (number of characters),
+              as provided in the original dataset.
+          - name: product_photos_qty
+            description: >
+              Number of photos available for the product listing.
+          - name: product_weight_g
+            description: Product weight in grams.
+          - name: product_length_cm
+            description: Product length in centimeters.
+          - name: product_height_cm
+            description: Product height in centimeters.
+          - name: product_width_cm
+            description: Product width in centimeters.
+
+      - name: product_category_name_translation
+        description: >
+          Mapping table translating Portuguese product category names to English.
+          One row per product category.
+        columns:
+          - name: product_category_name
+            description: Product category name in Portuguese.
+          - name: product_category_name_english
+            description: Product category name in English.
+
+      - name: olist_sellers_dataset
+        description: >
+          Raw seller master data. One row per seller.
+          Contains seller location attributes.
+        columns:
+          - name: seller_id
+            description: Primary business key identifying a seller.
+          - name: seller_zip_code_prefix
+            description: ZIP code prefix of the seller address.
+          - name: seller_city
+            description: City of the seller address.
+          - name: seller_state
+            description: State code of the seller address.
+
+      - name: olist_geolocation_dataset
+        description: >
+          Raw geolocation reference data.
+          Contains multiple latitude and longitude records per ZIP code prefix.
+        columns:
+          - name: geolocation_zip_code_prefix
+            description: ZIP code prefix.
+          - name: geolocation_latitude
+            description: Latitude coordinate for the ZIP code prefix.
+          - name: geolocation_longitude
+            description: Longitude coordinate for the ZIP code prefix.
+          - name: geolocation_city
+            description: City associated with the ZIP code prefix.
+          - name: geolocation_state
+            description: State associated with the ZIP code prefix.
+
+      - name: olist_order_reviews_dataset
+        description: >
+          Raw customer reviews data.
+          One row per review associated with an order.
+        columns:
+          - name: review_id
+            description: Primary identifier of the review.
+          - name: order_id
+            description: Identifier of the reviewed order.
+          - name: review_score
+            description: Review score from 1 (worst) to 5 (best).
+          - name: review_comment_title
+            description: Short title of the review comment.
+          - name: review_comment_message
+            description: Full text of the review comment.
+          - name: review_creation_date
+            description: Date when the review was created.
+          - name: review_answer_timestamp
+            description: Timestamp when the seller answered the review.
+
+      - name: olist_order_payments_dataset
+        description: >
+          Raw order payment data.
+          One row per payment event for an order.
+        columns:
+          - name: order_id
+            description: Identifier of the order.
+          - name: payment_sequential
+            description: Sequential number of the payment for the order.
+          - name: payment_type
+            description: Payment method used.
+          - name: payment_installments
+            description: Number of installments for the payment.
+          - name: payment_value
+            description: Monetary value of the payment.

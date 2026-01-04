@@ -1,0 +1,52 @@
+# --------------------
+# Python / Virtual Env
+# --------------------
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# --------------------
+# dbt artifacts
+# --------------------
+dbt/target/
+dbt/logs/
+target/
+logs/
+
+# --------------------
+# dbt packages
+# (werden via packages.yml installiert)
+# --------------------
+dbt/dbt_packages/
+dbt_packages/
+
+# --------------------
+# Environment / Secrets
+# --------------------
+.env
+.env.*
+profiles.yml
+
+# --------------------
+# OS / Editor
+# --------------------
+.DS_Store
+.vscode/
+.idea/
+
+# --------------------
+# Local scripts / experiments
+# --------------------
+scripts/
+
+# --------------------
+# Project-internal notes (explicitly requested)
+# --------------------
+business_fragen.md
+csv_info.md
+dbt_struktur.md
+Projekt_Zusammenfassung.md
+steps.md
+Interview_Fragen.md

@@ -1,0 +1,275 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: "Staging view for Olist orders (1 row per order_id). Casts timestamps, standardizes column names, keeps lifecycle fields for downstream marts."
+    columns:
+      - name: order_id
+        description: "Business key of the order. Unique per order."
+        tests:
+          - not_null
+          - unique
+
+      - name: customer_id
+        description: "Business key of the customer who placed the order."
+        tests:
+          - not_null
+
+      - name: order_status
+        description: "Order status in the Olist lifecycle (e.g. delivered, shipped, canceled)."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["created", "approved", "invoiced", "processing", "shipped", "delivered", "canceled", "unavailable"]
+
+      - name: order_purchase_ts
+        description: "Timestamp when the order was placed."
+        tests:
+          - not_null
+
+      - name: order_approved_at_ts
+        description: "Timestamp when the order was approved. Can be null for some orders."
+
+      - name: order_delivered_carrier_ts
+        description: "Timestamp when the order was handed to the carrier. Can be null."
+
+      - name: order_delivered_customer_ts
+        description: "Timestamp when the order was delivered to the customer. Can be null."
+
+      - name: order_estimated_delivery_ts
+        description: "Estimated delivery timestamp at purchase time. Can be null in rare cases."
+
+  - name: stg_customers
+    description: "Staging view for Olist customers (1 row per customer_id). Cleaned and renamed."
+    columns:
+      - name: customer_id
+        description: "Business key of the customer record. Unique per customer_id."
+        tests:
+          - not_null
+          - unique
+
+      - name: customer_unique_id
+        description: "Stable identifier across multiple orders for the same person. Used to detect repeat customers."
+        tests:
+          - not_null
+
+      - name: customer_zip_code_prefix
+        description: "ZIP code prefix of the customer address."
+        tests:
+          - not_null
+
+      - name: customer_city
+        description: "Customer city name (raw, not normalized)."
+
+      - name: customer_state
+        description: "Customer state code (UF)."
+        tests:
+          - not_null
+
+  - name: stg_geolocation
+    description: "Staging view for Olist geolocation reference data. Contains many rows per zip code prefix; will be deduplicated in marts."
+    columns:
+      - name: geolocation_zip_code_prefix
+        description: "ZIP code prefix (join key for customers and sellers)."
+        tests:
+          - not_null
+
+      - name: geolocation_latitude
+        description: "Latitude in decimal degrees. Multiple records per zip prefix."
+        tests:
+          - not_null
+
+      - name: geolocation_longitude
+        description: "Longitude in decimal degrees. Multiple records per zip prefix."
+        tests:
+          - not_null
+
+      - name: geolocation_city
+        description: "City name associated with the zip code prefix (raw)."
+
+      - name: geolocation_state
+        description: "State code associated with the zip code prefix (UF)."
+
+  - name: stg_products
+    description: "Staging view for Olist products (1 row per product_id). Casts numeric fields and standardizes category naming."
+    columns:
+      - name: product_id
+        description: "Business key of the product."
+        tests:
+          - not_null
+          - unique
+
+      - name: product_category_name
+        description: "Portuguese product category name. Nullable in source for some products."
+
+      - name: product_name_length
+        description: >
+          Length of the product name in characters.
+          Useful for exploratory analysis of listing quality.
+
+      - name: product_description_length
+        description: >
+          Length of the product description in characters.
+          Can be used as a proxy for listing completeness.
+
+      - name: product_photos_qty
+        description: >
+          Number of photos associated with the product listing.
+
+      - name: product_weight_g
+        description: "Product weight in grams."
+
+      - name: product_length_cm
+        description: "Product length in centimeters."
+
+      - name: product_height_cm
+        description: "Product height in centimeters."
+
+      - name: product_width_cm
+        description: "Product width in centimeters."
+
+  - name: stg_sellers
+    description: "Staging view for Olist sellers (1 row per seller_id)."
+    columns:
+      - name: seller_id
+        description: "Business key of the seller."
+        tests:
+          - not_null
+          - unique
+
+      - name: seller_zip_code_prefix
+        description: "ZIP code prefix of seller location."
+        tests:
+          - not_null
+
+      - name: seller_city
+        description: "Seller city name (raw)."
+
+      - name: seller_state
+        description: "Seller state code (UF)."
+        tests:
+          - not_null
+
+  - name: stg_product_category_name_translation
+    description: "Staging view mapping Portuguese product_category_name to English translation."
+    columns:
+      - name: product_category_name
+        description: "Portuguese category name (join key to products)."
+        tests:
+          - not_null
+          - unique
+
+      - name: product_category_name_english
+        description: "English translation of the category name."
+        tests:
+          - not_null
+
+  - name: stg_order_items
+    description: "Staging view for Olist order items (1 row per order_id + order_item_id). Contains product and seller references plus monetary fields."
+    columns:
+      - name: order_id
+        description: "Order business key. Joins to stg_orders."
+        tests:
+          - not_null
+
+      - name: order_item_id
+        description: "Line item id within an order (1..n). Together with order_id defines line grain."
+        tests:
+          - not_null
+
+      - name: product_id
+        description: "Product business key for the line item."
+        tests:
+          - not_null
+
+      - name: seller_id
+        description: "Seller business key for the line item."
+        tests:
+          - not_null
+
+      - name: shipping_limit_date_ts
+        description: "Shipping limit timestamp for the seller (from source shipping_limit_date)."
+
+      - name: price
+        description: "Item price (monetary measure)."
+        tests:
+          - not_null
+
+      - name: freight_value
+        description: "Freight cost for the item (monetary measure)."
+        tests:
+          - not_null
+
+  - name: stg_order_reviews
+    description: >
+      Staging view for Olist order reviews.
+      One row per review submitted by a customer for an order.
+      Contains review score, optional textual feedback, and timestamps
+      for review creation and seller response.
+
+    columns:
+      - name: review_id
+        description: "Unique identifier of the review."
+        tests:
+          - not_null
+
+      - name: order_id
+        description: "Business key of the order this review refers to."
+        tests:
+          - not_null
+
+      - name: review_score
+        description: >
+          Numeric review score given by the customer.
+          Values range from 1 (worst) to 5 (best).
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+
+      - name: review_comment_title
+        description: "Optional short title of the customer review."
+
+      - name: review_comment_message
+        description: "Optional free-text message written by the customer."
+
+      - name: review_creation_date_ts
+        description: >
+          Timestamp when the review was created by the customer.
+          Time component is 00:00:00 in source data.
+
+      - name: review_answer_ts
+        description: >
+          Timestamp when the seller responded to the review.
+          May be NULL if no response was given.
+  
+  - name: stg_order_payments
+    description: >
+      Staging view for order payment events.
+      One row per payment attempt per order.
+
+    columns:
+      - name: order_id
+        description: "Business key of the order."
+        tests:
+          - not_null
+
+      - name: payment_sequential
+        description: "Sequential number of the payment for a given order."
+        tests:
+          - not_null
+
+      - name: payment_type
+        description: "Payment method used (credit_card, boleto, voucher, etc.)."
+        tests:
+          - not_null
+
+      - name: payment_installments
+        description: "Number of installments used for the payment."
+
+      - name: payment_value
+        description: "Monetary value of the payment."
+        tests:
+          - not_null
